@@ -1,24 +1,34 @@
 CFLAGS = -Wall -Wextra
 
-EXEC = main
+MANE = main
+BIN = bin
 SRC = src
 OBJ = obj
 
+EXEC = $(BIN)/$(NAME)
+
+BIN_SRCS = $(wildcard $(SRC)/*.c)
 LIB_SRCS = $(wildcard $(SRC)/*/*.c)
-LIB_OBJS = $(patsubst $(SRC)/%.c, $(OBJ)/%.o, $(LIB_SRCS))
+ALL_SRCS = $(BIN_SRCS) $(LIB_SRCS)
+
+BINS = $(patsubst $(SRC)/%.c,$(BIN)/%, $(BIN_SRCS))
+OBJS = $(patsubst $(SRC)/%.c, $(OBJ)/%.o, $(LIB_SRCS))
+DEPS = $(patsubst $(SRC)/%.c,$(OBJ)/%.d,$(ALL_SRCS))
 
 VPATH = $(SRC)
 
-all: $(EXEC)
+all: $(BINS)
 
-$(EXEC): $(LIB_OBJS)
+$(BINS): $(BIN)/%: $(OBJ)/%.o $(OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(OBJ)/%.o: $(SRC)/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -c $< -o $@
 
 run: $(EXEC)
-	@./$(EXEC)
+	$<
 
 watch:
 ifeq ($(OS),Windows_NT)
@@ -28,10 +38,8 @@ else
 endif
 
 clean: 
-	@$(RM) -r $(EXEC) $(OBJ)
+	@$(RM) -r $(BIN) $(OBJ)
+
+-include $(DEPS)
 
 .PHONY: all run watch clean
-
-debug:
-	@echo LIB_SRCS = $(LIB_SRCS)
-	@echo LIB_OBJS = $(LIB_OBJS)
