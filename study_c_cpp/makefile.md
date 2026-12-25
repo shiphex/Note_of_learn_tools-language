@@ -1,0 +1,288 @@
+## L1
+
+### 基本语法
+
+一个完整的规则通常由三部分组成：
+
+``` makefile
+目标 (Target) : 依赖条件 (Prerequisites)
+	命令 (Recipe / Command)  # 注意：这一行开头必须是一个 Tab 键，不能是空格
+```
+- run（目标 Target）。 你想要实现的目标动作或要生成的文件名（当你在终端输入 make run 时，Make 就会寻找这个目标）。
+- :（冒号）。 分隔符，表示“依赖于”或“需要前置条件”。
+- main（依赖 Prerequisites）。 执行 run 之前必须先存在（或先构建好）的东西。在这里通常指编译好的可执行文件 main。
+
+它的执行逻辑，运行 make run 时，Make 会按以下步骤工作：
+1. 检查依赖。 Make 看到 run 依赖于 main，就会先去检查当前目录下有没有 main 文件，或者 main 是否需要重新编译。
+2. 递归构建。 如果 main 不存在（或者它的源代码被修改过），Make 会自动去寻找生成 main 的那条规则（例如 main: main.c），先把 main 编译出来。
+3. 执行命令。 确保 main 准备就绪后，Make 才会执行 run: 下方的命令（比如 ./main 来运行程序）。
+
+``` makefile
+# 规则 1：生成可执行文件 main，它依赖于 main.c
+main: main.c
+	gcc main.c -o main
+
+# 规则 2：运行程序，它依赖于 main（确保先编译再运行）
+run: main
+	./main
+
+.PHONY: run
+```
+
+### .PHONY:
+- 为什么通常会加上 .PHONY: run？  
+  
+因为 run 不是一个真正的文件名，而是一个“动作”（伪目标）。加上 .PHONY: run 是为了告诉 Make：“不要去硬盘上找名叫 run 的文件，每次我输入 make run 时，只要 main 准备好了，就直接执行下面的命令。”（否则，如果目录里恰巧有个叫 run 的文件，这条规则就会失效）。
+
+
+
+### make 自动查找
+
+make 可以自动查找
+
+只使用 
+``` makefile
+main:
+```
+或
+``` makefile
+main: main.c
+```
+可做到自动查找
+
+实现类似于
+``` makefile
+main: main.c
+    cc main.c -o main
+```
+
+### CFLAGS
+CFLAGS（C Compiler Flags）用于指定传递给 C 编译器（如 gcc）的编译选项：
+- 优化级别。 使用 -O0（不优化，默认）、-O1、-O2（推荐的发布优化）或 -Os（优化代码体积）来控制程序性能和大小。
+- 调试信息。 使用 -g 在生成的文件中保留调试符号，方便后续使用 GDB 进行断点调试。
+- 警告控制。 使用 -Wall 开启大部分常见警告，或配合 -Werror 将所有警告视为错误并中断编译，以保证代码质量。
+- 头文件搜索路径。 使用 -I/path/to/include 告诉编译器去哪里寻找自定义的 .h 头文件。
+- 宏定义。 使用 -DDEBUG 等参数，相当于在代码中全局添加了 #define DEBUG。
+- 语言标准与架构。 使用 -std=c11 指定 C 语言标准，或使用 -fPIC 生成位置无关代码（制作动态库时常用）。
+
+示例：
+``` makefile
+CC = gcc
+# 开启所有警告、添加调试信息、使用 O2 优化、指定头文件目录
+CFLAGS = -Wall -g -O2 -I./include
+
+main.o: main.c
+	$(CC) $(CFLAGS) -c main.c -o main.o
+```
+
+变量名	适用阶段 / 对象	常见参数示例
+CFLAGS	C 编译器（编译 .c 文件）	-Wall、-g、-O2、-I./inc
+CXXFLAGS	C++ 编译器（编译 .cpp 文件）	-std=c++17、-Wall、-O2
+CPPFLAGS	预处理器（C 和 C++ 通用）	-I./inc、-DDEBUG
+LDFLAGS	链接器（指定库文件路径及链接选项）	-L./lib、-Wl,-rpath=...
+LDLIBS / LIBS	链接器（指定具体要链接的库名称）	-lpthread、-lm
+
+
+### CC
+CC（C Compiler）用于指定编译 C 语言源代码所使用的编译器程序:
+- 默认值。 如果你在 Makefile 中没有显式定义 CC，Make 在绝大多数 Unix/Linux 系统中的默认值为 cc（通常软链接到系统默认的 gcc 或 clang）。
+- 常见赋值。
+	- 本地编译：CC = gcc 或 CC = clang
+	- 交叉编译（嵌入式开发常用）：CC = arm-linux-gnueabihf-gcc 或 CC = aarch64-linux-gnu-gcc
+
+支持命令行覆盖。 在执行 make 命令时，你可以直接在终端临时覆盖 CC 的值，而无需修改 Makefile 文件本身：
+``` bash
+make CC=clang
+```
+
+``` makefile
+CC = gcc
+CFLAGS = -Wall -O2
+
+# 链接阶段：使用 $(CC) 将 .o 文件链接成最终程序
+app: main.o utils.o
+	$(CC) main.o utils.o -o app
+
+# 编译阶段：使用 $(CC) 和 $(CFLAGS) 将 .c 编译为 .o
+main.o: main.c
+	$(CC) $(CFLAGS) -c main.c -o main.o
+```
+
+
+变量名	含义	默认值	常见自定义值
+CC	C 编译器	cc	gcc、clang、arm-none-eabi-gcc
+CXX	C++ 编译器	g++	g++、clang++
+AS	汇编器	as	nasm、arm-linux-gnueabihf-as
+AR	静态库打包工具	ar	ar、arm-linux-gnueabihf-ar
+
+### &&
+逻辑“与”（AND）操作符
+
+
+### $(变量名)
+这种结构叫做“变量引用”（或变量展开）
+
+- RM 是内置变量。 Make 工具内部已经默认定义了一个叫 RM 的变量，它的默认值是 rm -f（强制删除文件，且忽略不存在的文件报错）。
+- $(RM) 进行替换。 当 Make 运行到这一行时，会把 $(RM) 替换成它的值 rm -f。
+- 最终执行的命令。 整行命令就变成了在终端执行 rm -f ./main。
+
+为什么不直接写 rm -f？
+
+- 跨平台兼容性。 在 Linux/macOS 下删除命令是 rm -f，但在 Windows 下可能是 del。使用 $(RM) 可以让 Makefile 在不同系统或环境下自动适配，或者方便你在顶部统一修改。
+- 安全省心。 直接写 rm ./main 时，如果 ./main 文件不存在，Make 会报错并中断执行；而内置的 $(RM) 自带 -f 参数，即使文件不存在也能安静地完成清理。
+
+
+常见的括号写法对比
+
+在 Makefile 中，引用变量有两种写法，功能完全一样：
+- $(变量名)（最推荐）： 例如 $(CC)、$(CFLAGS)、$(RM)。这是最标准、可读性最高的写法。
+- ${变量名}： 例如 ${CC}。和圆括号效果完全相同，只是个人或团队的代码风格偏好不同。
+
+
+### all:
+在 Makefile 里，最常见的是带依赖的写法（如 all: main），但单独写 all: 主要有这几种情况：
+- 占位 / 兜底目标。 Make 默认会执行 Makefile 里的第一个目标。如果作者把 all: 放在最前面，只是为了占住“默认入口”这个位置，之后再通过其他方式往里面补依赖。
+- 延迟填充依赖（双冒号或后续追加）。 有时会在前面先写一个声明，或者配合 all:: 规则在文件不同位置追加构建任务。
+- 模板残留 / 还没写完。 很多脚手架或教学示例里，写 all: 是留给你填 main、libfoo.a 等最终产物的。
+
+
+## L2
+
+### entr(Linux) \ nodemon(windows)
+一个第三方命令行工具（Event Notify Test Runner），专门用来监听文件变动。它接收前面传来的文件列表，并持续盯着这些文件。
+
+
+``` makefile
+watch:
+	ls *.c | entr -c make run
+```
+- watch:：一个伪目标（动作名称）。你在终端输入 make watch 就会启动这个监听模式。
+- ls *.c：列出当前目录下所有的 .c 文件（比如 main.c、utils.c），把它们的文件名列表输出。
+- |（管道符）：把前面 ls *.c 找到的文件列表，作为输入传递给后面的 entr 命令。
+- entr：一个第三方命令行工具（Event Notify Test Runner），专门用来监听文件变动。它接收前面传来的文件列表，并持续盯着这些文件。
+- -c: 清理屏幕
+- make run：一旦 entr 发现列表里的任何一个 .c 文件被修改并保存了，它就会立刻自动执行 make run（触发编译并运行你的程序）。
+
+
+实际开发体验
+
+1. 你在终端运行一次 make watch，终端会进入挂起监听状态。
+2. 你去编辑器里修改 main.c 并按下 Ctrl + S 保存。
+3. 终端里会自动触发 make run，瞬间完成编译并打印出最新的运行结果。
+4. 想退出监听时，在终端按 Ctrl + C 即可。
+
+windows 下的替代
+``` makefile
+.PHONY: watch
+watch:
+	nodemon -e c,h -x "cls && make run"
+```
+- -e c,h（Extensions）： 指定要监听的文件后缀名。这里表示只要当前目录及子目录下的 .c 或 .h 文件发生修改并保存，就会触发动作（如果你只想监听 .c，改成 -e c 即可）。
+- -x "make run"（Exec）： 指定触发后要执行的非 Node.js 命令。因为 nodemon 默认是用 node 去运行文件的，所以执行 make run 必须加上 -x 参数。
+- cls（Windows CMD / PowerShell 默认清屏命令）先清空屏幕。
+- && 表示前一条命令成功后再执行后面的 make run。
+
+
+由于 Windows 环境（CMD / PowerShell / Git Bash / MinGW）的差异，确保以下 3 点能避开常见报错：
+1. 可执行文件的后缀（.exe）。
+在 Windows 下编译生成的程序默认带有 .exe 后缀，确保你的 run 规则里运行的是 ./main.exe（或 main.exe），而不是 Linux 下的 ./main：
+``` makefile
+run: main.exe
+	./main.exe
+```
+2. 全局安装 nodemon。
+确保你已经在终端里通过 npm 全局安装了 nodemon（运行 nodemon -v 能正常输出版本号）：
+``` bash
+npm install -g nodemon
+```
+3. 避免死循环监听。
+nodemon 默认会监听当前目录的所有文件变化（受 -e 过滤）。因为我们已经用 -e c,h 限定了只看源码文件，所以编译生成 main.exe 或 .o 文件时不会误触发新一轮的无限重启。
+
+
+### @
+@ 符号用于关闭命令回显（静默执行），Make 只会执行这条命令并输出它的运行结果，而不会在终端里把这条命令本身打印出来。
+
+- 提示信息（echo）： 在编译前后打印状态提示，比如 @echo "正在编译..."，避免出现两行重复的文字。
+- 辅助动作（清屏、删除、创建目录）： 比如前面提到的 @cls 或 @rm -f *.o，这些清理或清屏动作本身不需要在屏幕上留下执行记录。
+- 保持输出整洁： 当 make run 运行你的程序时，写 @./main.exe 可以让终端直接显示程序的输出，而不会在第一行多出一个 ./main.exe 的干扰信息。
+- 临时查看被隐藏的命令（调试技巧）：如果你在别人写的 Makefile 里看到很多 @，想调试看看到底执行了什么命令，不需要去删掉 @，只需在终端加上 -n（只打印不执行）或 --trace 参数即可
+
+
+## L3
+
+### 多文件编译规则
+``` makefile
+main: main.c rng.c
+	cc main.c rng.c -o main
+```
+- main（目标）： 最终生成的程序名（在 Windows 下运行通常会自动生成 main.exe）。
+- main.c rng.c（多个依赖）： 表明生成 main 同时依赖这两个源文件。只要其中任何一个文件被修改过，下次运行 make 时就会重新编译；如果两个文件都没改过，Make 会直接提示 main 已是最新，跳过编译。
+- cc main.c rng.c -o main（执行命令）：
+	- cc：调用系统默认的 C 编译器（如 GCC 或 Clang）。
+	- main.c rng.c：把这两个文件同时交给编译器处理并链接到一起（例如 main.c 里调用了 rng.c 中定义的随机数函数）。
+	- -o main：指定输出（Output）的可执行文件名为 main。
+
+拓展：
+``` makefile
+main: rng.c
+```
+main: rng.c 能成功运行并生成 main，是因为 Make 触发了内置的“隐式规则（Implicit Rules）”。
+
+
+拓展：
+``` makefile
+CC = gcc
+CFLAGS = -Wall -O2
+
+# 使用变量替换硬编码，$@ 代表目标(main)，$^ 代表所有依赖(main.c rng.c)
+main: main.c rng.c
+	$(CC) $(CFLAGS) $^ -o $@
+```
+
+- $^：Makefile 的内置自动变量，代表冒号右边所有的依赖文件（即 main.c rng.c）。
+- $@：Makefile 的内置自动变量，代表冒号左边的目标文件（即 main）。
+
+
+### make <command_1> <command_2>
+- 当在终端输入 make clean all（即 make <目标1> <目标2>）时，Make 会严格按照你从左到右书写的顺序，依次独立执行每一个目标。
+- 这种写法在日常开发中非常高频，最经典的用法就是 make clean all（彻底重新构建）或 make clean run（清理后重新编译并运行）。
+
+
+## L4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
