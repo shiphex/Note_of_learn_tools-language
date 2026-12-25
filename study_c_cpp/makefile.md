@@ -250,19 +250,53 @@ main: main.c rng.c
 
 ## L4
 
+### VPATH
+在配置了 VPATH = src 后，Make 会自动去 src 目录下查找源文件（.c）和头文件（.h），但编译器（如 gcc）在执行编译命令时并不会自动继承 VPATH 的路径。
 
 
+### 路径匹配
+- `ls *.c | entr -c make run` 要改成 `ls src/*.c | entr -c make run`
+-  nodemon 默认会递归监听当前目录及所有子目录，` @nodemon -e c -x "cls && make run"` 不改也有用
+
+拓展
+`@ls src/*.c | entr -c make run` 改成 `@find src -type f | entr -c make run`
+
+直接解决了同时监听 .c 和 .h 文件的需求。使用 @find src -type f 会递归找出 src 文件夹下的所有普通文件。
+
+若为 Windows 平台的 `@nodemon -e c -x "cls && make run"` 改成：
+- `@nodemon --watch src -e * -x "cls && make run"`
+  1. --watch src（关键）：因为你已经把源文件都放入 src 了，如果只把 -e c 改成 -e * 而不加 --watch src，那么每次执行 make run 生成 main.exe 或 .o 文件时，nodemon 都会检测到根目录文件变化，从而陷入“编译 -> 生成 exe -> 触发重启 -> 再次编译”的无限死循环。限制它只盯住 src 目录可以彻底避免这个问题。
+  2. -e *：代表监听 src 目录下的所有文件扩展名（包括 .c、.h 以及其他任何你放进去的配置文件或资源）。
+  3. 若想在 git bash 中使用需将 `-e *` 改成 `-e "*"`
+- `@nodemon -e c,h,Makefile -x "cls && make run"`
+  - 以后在 src 以外的目录（比如根目录的 Makefile）也想监听，不想被 .o 或 .exe 触发死循环，也可以通过逗号列出所有允许的扩展名（中间不要加空格）。
+  
+
+## L5
+
+### 并行编译
+使用命令 `cc src/main.c -c` 只编译不链接，得到 `main.o`：
+- src/main.c：告诉编译器去 src 文件夹里找源文件。
+- -c：只编译成目标文件（默认会在当前根目录生成 main.o），不进行链接。
+- 使用 `cc main.o rng.o -o main` 链接命令可以直接正常执行（前提是当前根目录下已经存在编译好的 main.o 和 rng.o）
+
+故可根据 **依赖关系图** 并行编译：
+- 因为 `.c -> .o -> .c` 的依赖关系，就可以根据 .c 文件的修改时间来判断哪些 .o 文件需要重新编译。
+
+修改 makefile 依赖关系，如:
+``` makefile
+main: main.o rng.o
+```
+如过此时删除 `./main` 但 `main.o rng.o` 还在，使用 `make` 得到 `cc   main.o rng.o   -o main`
+
+此时，若想彻底重新编译，需要把 .o 文件全部删除，故需在 clean 中添加 *.o：
+``` makefile
+clean: 
+	@$(RM) ./main *.o
+```
 
 
-
-
-
-
-
-
-
-
-
+## L6
 
 
 
