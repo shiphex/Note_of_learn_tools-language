@@ -298,6 +298,107 @@ clean:
 
 ## L6
 
+### SRC = src (BBB = bbb)
+
+配置：
+``` makefile
+SRC = src
+VPATH = $(SRC)
+```
+
+- 将目录名提取为变量 SRC = src 后，整个 Makefile 里的路径、编译参数、甚至跨平台文件监听命令都可以彻底解耦，以后如果把目录名改成 source，只需要改这一行就行。
+
+
+### `LIB_SRCS = $(wildcard $(SRC)/*/*.c)`
+
+`LIB_SRCS = $(wildcard $(SRC)/*/*.c)` 
+- 专门用于匹配 src 下“第二层子目录”里的 .c 文件（例如 src/math/rng.c），它不会匹配直接放在 src/ 根目录下的 src/main.c 或 src/rng.c。
+- 天然把入口文件（src/main.c）和模块代码（src/模块名/*.c）自动隔离开了。
+
+
+`$(wildcard ...)`：
+- 执行 Makefile 时，实时去硬盘上查找符合通配符规则的文件，并返回以空格分隔的完整路径列表
+- *（星号）：匹配任意数量的任意字符（不包括路径分隔符 /）。
+	- $(wildcard src/*.c) → 匹配 src/ 第一层的所有 .c 文件（如 src/main.c）。
+	- $(wildcard src/*/*.c) → 严格匹配 src/ 第二层子目录里的 .c 文件（如 src/rng/rng.c），不会匹配第一层的 src/main.c。
+- ?（问号）：匹配单个任意字符。
+	- $(wildcard src/v?.c) → 匹配 src/v1.c、src/v2.c，但不匹配 src/v10.c。
+- [...]（字符集）：匹配括号内的任意一个字符。
+	- $(wildcard src/test[1-3].c) → 匹配 test1.c、test2.c、test3.c。
+- 支持同时传入多个模式（用空格隔开）
+``` makefile
+# 同时获取 src/main.c 和所有二级子目录下的 .c 文件
+SRCS = $(wildcard $(SRC)/main.c $(SRC)/*/*.c)
+```
+
+一个调试技巧：
+``` makefile
+debug:
+	@echo LIB_SRCS = $(LIB_SRCS)
+```
+运行 make debug 就能直接打印出 LIB_SRCS 的实际展开结果，确认路径通配符是否生效。
+
+
+### `VPATH = $(SRC):$(SRC)/rng` `VPATH = $(SRC):$(wildcard $(SRC)/*)`
+
+用冒号 : 分隔多个路径是 GNU Make 对 VPATH 的原生支持（空格也可以，但 : 是最传统、最标准的 POSIX 风格写法）。
+这意味着 Make 在查找文件时，会按顺序依次搜索：
+1. 当前根目录（.）
+2. src 目录
+3. src/rng 目录、src/* 目录
+
+
+
+### LIB_OBJS = $(patsubst $(SRC)/%.c, $(OBJ)/%.o, $(LIB_SRCS))
+
+将 src 目录下的所有库源文件（.c）路径，批量转换成 obj 目录下的对应目标文件（.o）路径，并保持原有的子目录结构不变。
+
+- 语法拆解  
+	`$(patsubst <原模式>, <目标模式>, <文本列表>)` 是 GNU Make 的模式替换函数（Pattern Substitution），包含 3 个参数：  
+	- 参数 1（$(SRC)/%.c）：匹配模式。其中 % 是通配符，代表中间任意长度的字符串（包括子文件夹路径）。
+	- 参数 2（$(OBJ)/%.o）：替换后的模式。Make 会把参数 1 中 % 匹配到的内容原封不动地填到这里。
+	- 参数 3（$(LIB_SRCS)）：要处理的源文件列表。
+
+- 实际转换过程示例  
+	假设你前面已经定义了 SRC = src、OBJ = obj，且扫描出的 LIB_SRCS 为 src/rng/rng.c src/math/calc.c：
+	1. 匹配 src/rng/rng.c 时，% 捕获到了 rng/rng。
+	2. 套入目标模式 obj/%.o 后，输出 obj/rng/rng.o。
+	3. 最终 LIB_OBJS 的值变为：obj/rng/rng.o obj/math/calc.o。
+
+
+### 寻找依赖
+``` makefile
+$(OBJ)/%.o: $(SRC)/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -c $< -o $@
+```
+假设当前正在编译 obj/rng/rng.o：
+- `$(OBJ)/%.o: $(SRC)/%.c`：模式匹配规则。`%` 会自动捕获路径中的 `rng/rng`，从而将目标 `obj/rng/rng.o` 精准关联到源文件 `src/rng/rng.c`。
+- `@mkdir -p $(@D)`：
+	- `$(@D)` 是 GNU Make 的内置自动变量，专门用于提取目标文件的目录部分（即 `obj/rng`）。
+	- `@` 符号让 Make 执行这条命令时不把命令本身打印到终端屏幕上，保持输出清爽。
+	- `-p` 参数确保即使父目录 `obj` 不存在时，也能一次性递归创建 `obj/rng`；如果目录已经存在，也不会报错。
+- `$(CC) $(CFLAGS) -c $< -o $@`：
+	- `$<` 代表第一个依赖文件 `（src/rng/rng.c）`。
+	- `$@` 代表目标文件 `（obj/rng/rng.o）`。
+
+
+
+## L7
+
+### MMD
+
+-MMD 是 GCC 和 Clang 编译器的预处理器参数，它的作用是在编译生成 .o 目标文件的同时，顺便自动生成一个记录所有“用户头文件依赖”的 .d 文件。
+
+
+
+
+
+
+
+
+
+
 
 
 

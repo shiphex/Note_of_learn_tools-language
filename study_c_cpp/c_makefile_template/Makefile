@@ -1,22 +1,37 @@
 CFLAGS = -Wall -Wextra
 
-VPATH = src
+EXEC = main
+SRC = src
+OBJ = obj
 
-all: main
+LIB_SRCS = $(wildcard $(SRC)/*/*.c)
+LIB_OBJS = $(patsubst $(SRC)/%.c, $(OBJ)/%.o, $(LIB_SRCS))
 
-main: main.o rng.o
+VPATH = $(SRC)
 
-run: main
-	@./main
+all: $(EXEC)
+
+$(EXEC): $(LIB_OBJS)
+
+$(OBJ)/%.o: $(SRC)/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -c $< -o $@
+
+run: $(EXEC)
+	@./$(EXEC)
 
 watch:
 ifeq ($(OS),Windows_NT)
 	@nodemon --watch src -e "*" -x "cls && make run"
 else
-	@find src -type f | entr -c make run
+	@find $(SRC) -type f | entr -c make run
 endif
 
 clean: 
-	@$(RM) ./main *.o
+	@$(RM) -r $(EXEC) $(OBJ)
 
 .PHONY: all run watch clean
+
+debug:
+	@echo LIB_SRCS = $(LIB_SRCS)
+	@echo LIB_OBJS = $(LIB_OBJS)
